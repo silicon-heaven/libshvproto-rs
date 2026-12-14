@@ -8,6 +8,7 @@ use shvproto::Writer;
 use shvproto::{ChainPackReader, ChainPackWriter, CponReader, CponWriter};
 use simple_logger::SimpleLogger;
 use std::fmt::Display;
+use std::io::Write;
 use std::io::{stdout, BufRead, BufReader, BufWriter};
 use std::path::PathBuf;
 use std::{fs, io, process};
@@ -242,7 +243,7 @@ fn main() {
                 wr.write(&output_value)
             };
 
-            if let Err(e) = res {
+            if let Err(e) = res.and_then(|_| writeln!(writer)) {
                 eprintln!("Write output error: {e:?}");
                 process::exit(CODE_WRITE_ERROR);
             }
