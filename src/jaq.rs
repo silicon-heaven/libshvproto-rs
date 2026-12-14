@@ -418,6 +418,17 @@ pub fn base() -> Box<[jaq_all::jaq_core::native::Filter<RunPtr<JustLut<RpcValue>
         ("typename", jaq_all::jaq_core::native::v(0), |(_, val)| {
             Box::new(core::iter::once(Ok(val.type_name().into())))
         }),
+        ("contains", jaq_all::jaq_core::native::v(1), |(mut ctx, val)| {
+            let arg = ctx.pop_var();
+            let result = match (&val.value, &arg.value) {
+                (Value::String(haystack), Value::String(needle)) => {
+                    Ok(haystack.contains(needle.as_str()).into())
+                }
+                (Value::String(_), _) => Err(Exn::from(Error::typ(arg, "String"))),
+                _ => Err(Exn::from(Error::typ(val, "String"))),
+            };
+            Box::new(core::iter::once(result))
+        }),
         ("uint", jaq_all::jaq_core::native::v(1), |(mut ctx, _)| {
             let arg = ctx.pop_var();
             let uint = u64::try_from(&arg).map_err(|_err| jaq_all::jaq_core::Exn::from(Error::typ(arg, "UInt")));
