@@ -265,6 +265,12 @@ impl jaq_all::jaq_core::ValT for RpcValue {
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "We assume pointer size is 64-bit")]
             (Value::List(list), Value::Int(i)) => Ok((*list).get(*i as usize).cloned().unwrap_or_else(RpcValue::null)),
             (Value::Map(o), Value::String(key)) => Ok(o.get(key.as_str()).cloned().unwrap_or_else(RpcValue::null)),
+            (Value::IMap(o), Value::Int(key)) => {
+                let Some(i32_key) = i32::try_from(*key).ok() else {
+                    return Err(Error::index(self, RpcValue::from(*key)));
+                };
+                Ok(o.get(&i32_key).cloned().unwrap_or_else(RpcValue::null))
+            },
             (_s, _) => Err(Error::typ(self, "index")),
         }
     }

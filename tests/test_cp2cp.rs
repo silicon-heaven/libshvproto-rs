@@ -117,7 +117,8 @@ mod test {
                 (r#""some_string""#, ".[1]", r#""o""#),
                 (r#"["first_elem", "second_elem"]"#, ".[0]", r#""first_elem""#),
                 (r#"["first_elem", "second_elem"]"#, ".[1]", r#""second_elem""#),
-                // (r#"i{1: "one", 2: "two"}"#, ".asd", "\"two\"")
+                (r#"i{1: "one", 2: "two"}"#, ".[1]", "\"one\""),
+                (r#"i{1: "one", 2: "two"}"#, ".[2]", "\"two\""),
             ])
         }
 
