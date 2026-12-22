@@ -299,7 +299,8 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                 };
                 Ok(o.get(&i32_key).cloned().unwrap_or_else(RpcValue::null))
             },
-            (_s, _) => Err(Error::typ(self, "index")),
+            (_s, Value::Int(key)) => Err(Error::index(self, (*key).into())),
+            (_, index) => Err(Error::typ((*index).clone().into(), "index")),
         }
     }
 
