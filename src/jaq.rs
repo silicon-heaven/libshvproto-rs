@@ -1,6 +1,6 @@
 use std::{cmp::Ordering, collections::{BTreeMap, btree_map::Entry}, ops::{Add, Div, Mul, Neg, Range, Rem, Sub}};
 
-use jaq_all::jaq_core::{Error, Exn, Native, RunPtr, data::JustLut, native::Fun, ops};
+use jaq_all::jaq_core::{Error, Exn, Native, RunPtr, data::JustLut, native::Fun};
 
 use crate::{DateTime, List, Map, RpcValue, Value};
 
@@ -12,7 +12,7 @@ impl Neg for RpcValue {
         match &mut self.value {
             Value::Bool(bool) => *bool = !*bool,
             Value::Int(num) => *num = -*num,
-            _ => return Err(jaq_all::jaq_core::Error::typ(self, "")),
+            _ => return Err(jaq_all::jaq_core::Error::typ(self, "number")),
         }
         Ok(self)
     }
@@ -26,7 +26,7 @@ impl Add for RpcValue {
             (Value::UInt(x), Value::UInt(y)) => *x += *y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() + *y).cast_unsigned(),
             (Value::Map(x), Value::Map(y)) => x.append(y),
-            _=> return Err(Error::math(self, ops::Math::Add, rhs))
+            _=> return Err(Error::typ(self, "number"))
         }
 
         Ok(self)
@@ -40,7 +40,7 @@ impl Sub for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x -= y,
             (Value::UInt(x), Value::UInt(y)) => *x -= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() - *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Sub, rhs))
+            _=> return Err(Error::typ(self, "number"))
         }
 
         Ok(self)
@@ -54,7 +54,7 @@ impl Mul for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x *= y,
             (Value::UInt(x), Value::UInt(y)) => *x *= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() * *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Mul, rhs))
+            _=> return Err(Error::typ(self, "number"))
         }
 
         Ok(self)
@@ -68,7 +68,7 @@ impl Div for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x /=y,
             (Value::UInt(x), Value::UInt(y)) => *x /= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() / *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Div, rhs))
+            _=> return Err(Error::typ(self, "number"))
         }
 
         Ok(self)
@@ -80,7 +80,7 @@ impl Rem for RpcValue {
     fn rem(mut self, rhs: Self) -> Self::Output {
         match (&mut self.value, &rhs.value) {
             (Value::Int(x), Value::Int(y)) => *x %= y,
-            _=> return Err(Error::math(self, ops::Math::Rem, rhs))
+            _=> return Err(Error::typ(self, "number"))
         }
 
         Ok(self)
@@ -328,7 +328,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                     .map(|new_range| new_range.to_vec().into())
                     .ok_or_else(|| Error::typ(self, "unexpected indexing error"))
             }
-            _ => Err(Error::index(self, "".into())),
+            _ => Err(Error::typ(self, "<indexable>")),
         }
     }
 
