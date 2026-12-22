@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, collections::{BTreeMap, btree_map::Entry}, ops::{Add, Div, Mul, Neg, Rem, Sub}};
+use std::{cmp::Ordering, collections::{BTreeMap, btree_map::Entry}, ops::{Add, Div, Mul, Neg, Range, Rem, Sub}};
 
 use jaq_all::jaq_core::{Error, Exn, Native, RunPtr, data::JustLut, native::Fun, ops};
 
@@ -205,6 +205,34 @@ impl jaq_all::jaq_std::ValT for RpcValue {
     }
 }
 
+fn abs_index(collection_len: usize, mut index: i64) -> Option<usize> {
+    if index < 0 {
+        index += i64::try_from(collection_len).ok()?;
+    }
+
+    usize::try_from(index).ok()
+}
+
+enum RangeIndexError {
+    Start,
+    End,
+}
+
+fn range_indices(collection_len: usize, start: i64, end: Option<i64>) -> Result<Range<usize>, RangeIndexError> {
+    let Some(start_normalized) = abs_index(collection_len, start) else {
+        return Err(RangeIndexError::Start);
+    };
+    let end = match end {
+        Some(end) => end,
+        None => i64::try_from(collection_len).map_err(|_err| RangeIndexError::End)?,
+    };
+    let Some(end_normalized) = abs_index(collection_len, end) else {
+        return Err(RangeIndexError::End);
+    };
+
+    Ok(start_normalized..std::cmp::min(end_normalized, collection_len))
+}
+
 impl jaq_all::jaq_core::ValT for RpcValue {
     fn from_num(n: &str) -> ValR {
         Ok(n.parse::<i64>().map_or_else(|_| 0_i64.into(), RpcValue::from))
@@ -276,20 +304,31 @@ impl jaq_all::jaq_core::ValT for RpcValue {
     }
 
     fn range(self, range: jaq_all::jaq_core::val::Range<&Self>) -> ValR {
-        let start = range.start.map_or(0, RpcValue::as_usize);
-        let end = range.end.map_or(0, RpcValue::as_usize);
+        let start_input = range.start.map_or(0, RpcValue::as_int);
+        let end_input = range.end.map(RpcValue::as_int);
         match &self.value {
             Value::String(str) => {
                 let bytes = str.as_bytes();
-                bytes.get(start..end).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::typ(self, ".."))
+                let indices = match range_indices(bytes.len(), start_input, end_input) {
+                    Ok(indices) => indices,
+                    Err(RangeIndexError::Start) => return Err(Error::index(self, start_input.into())),
+                    Err(RangeIndexError::End) => return Err(Error::index(self, end_input.into())),
+                };
+
+                bytes.get(indices).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::typ(self, "unexpected indexing error"))
             }
             Value::List(lst) => {
-                lst
-                    .get(start..end)
+                let indices = match range_indices(lst.len(), start_input, end_input) {
+                    Ok(indices) => indices,
+                    Err(RangeIndexError::Start) => return Err(Error::index(self, start_input.into())),
+                    Err(RangeIndexError::End) => return Err(Error::index(self, end_input.into())),
+                };
+
+                lst.get(indices)
                     .map(|new_range| new_range.to_vec().into())
-                    .ok_or_else(|| Error::typ(self, ".."))
+                    .ok_or_else(|| Error::typ(self, "unexpected indexing error"))
             }
-            _ => Err(Error::typ(self, "")),
+            _ => Err(Error::index(self, "".into())),
         }
     }
 
