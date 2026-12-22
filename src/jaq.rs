@@ -419,12 +419,18 @@ impl jaq_all::jaq_core::ValT for RpcValue {
             },
             #[expect(clippy::cast_possible_truncation, reason = "For now, we hope that usizes are 64-bit")]
             Value::List(lst) => {
-                let Value::Int(index) = &index.value else {
+                let Value::Int(mut index) = index.value else {
                     return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::index(v, index.value.clone().into())))
                 };
-                // FIXME: Add support for negative keys.
+
+                if index < 0 {
+                    let Ok(x) = i64::try_from(lst.len()) else {
+                        return opt.fail(self, |_v| Exn::from(Error::str(format!("index {index} out of bounds"))));
+                    };
+                    index += x;
+                }
                 #[expect(clippy::cast_sign_loss, reason = "Indexing is signed, but we epxect insigned keys")]
-                let index = *index as usize;
+                let index = index as usize;
                 let Some(x) = lst.get_mut(index) else {
                     return opt.fail(self, |_v| Exn::from(Error::str(format!("index {index} out of bounds"))));
                 };
