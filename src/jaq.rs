@@ -1,8 +1,28 @@
-use std::{cmp::Ordering, collections::{BTreeMap, btree_map::Entry}, ops::{Add, Div, Mul, Neg, Rem, Sub}};
+use std::{cmp::Ordering, collections::{BTreeMap, btree_map::Entry}, ops::{Add, Div, Mul, Neg, Range, Rem, Sub}};
 
-use jaq_all::jaq_core::{Error, Exn, Native, RunPtr, data::JustLut, native::Fun, ops};
+use jaq_all::jaq_core::{Error, Exn, Native, RunPtr, data::JustLut, native::Fun};
 
 use crate::{DateTime, List, Map, RpcValue, Value};
+
+enum CqType {
+    Number,
+    String,
+    Iterable,
+    Index,
+    List,
+}
+
+impl CqType {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Number => "number",
+            Self::String => "string",
+            Self::Iterable => "iterable (List or Map or IMap)",
+            Self::Index => "index",
+            Self::List => "list",
+        }
+    }
+}
 
 pub type ValR = jaq_all::jaq_core::ValR<RpcValue>;
 pub type ValX<'a> = jaq_all::jaq_core::ValX<'a, RpcValue>;
@@ -12,7 +32,7 @@ impl Neg for RpcValue {
         match &mut self.value {
             Value::Bool(bool) => *bool = !*bool,
             Value::Int(num) => *num = -*num,
-            _ => return Err(jaq_all::jaq_core::Error::typ(self, "")),
+            _ => return Err(jaq_all::jaq_core::Error::typ(self, CqType::Number.as_str())),
         }
         Ok(self)
     }
@@ -26,7 +46,7 @@ impl Add for RpcValue {
             (Value::UInt(x), Value::UInt(y)) => *x += *y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() + *y).cast_unsigned(),
             (Value::Map(x), Value::Map(y)) => x.append(y),
-            _=> return Err(Error::math(self, ops::Math::Add, rhs))
+            _ => return Err(Error::typ(self, CqType::Number.as_str()))
         }
 
         Ok(self)
@@ -40,7 +60,7 @@ impl Sub for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x -= y,
             (Value::UInt(x), Value::UInt(y)) => *x -= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() - *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Sub, rhs))
+            _ => return Err(Error::typ(self, CqType::Number.as_str()))
         }
 
         Ok(self)
@@ -54,7 +74,7 @@ impl Mul for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x *= y,
             (Value::UInt(x), Value::UInt(y)) => *x *= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() * *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Mul, rhs))
+            _ => return Err(Error::typ(self, CqType::Number.as_str()))
         }
 
         Ok(self)
@@ -68,7 +88,7 @@ impl Div for RpcValue {
             (Value::Int(x), Value::Int(y)) => *x /=y,
             (Value::UInt(x), Value::UInt(y)) => *x /= y,
             (Value::UInt(x), Value::Int(y)) => *x = (x.cast_signed() / *y).cast_unsigned(),
-            _=> return Err(Error::math(self, ops::Math::Div, rhs))
+            _ => return Err(Error::typ(self, CqType::Number.as_str()))
         }
 
         Ok(self)
@@ -80,7 +100,7 @@ impl Rem for RpcValue {
     fn rem(mut self, rhs: Self) -> Self::Output {
         match (&mut self.value, &rhs.value) {
             (Value::Int(x), Value::Int(y)) => *x %= y,
-            _=> return Err(Error::math(self, ops::Math::Rem, rhs))
+            _ => return Err(Error::typ(self, CqType::Number.as_str()))
         }
 
         Ok(self)
@@ -205,6 +225,34 @@ impl jaq_all::jaq_std::ValT for RpcValue {
     }
 }
 
+fn abs_index(collection_len: usize, mut index: i64) -> Option<usize> {
+    if index < 0 {
+        index += i64::try_from(collection_len).ok()?;
+    }
+
+    usize::try_from(index).ok()
+}
+
+enum RangeIndexError {
+    Start,
+    End,
+}
+
+fn range_indices(collection_len: usize, start: i64, end: Option<i64>) -> Result<Range<usize>, RangeIndexError> {
+    let Some(start_normalized) = abs_index(collection_len, start) else {
+        return Err(RangeIndexError::Start);
+    };
+    let end = match end {
+        Some(end) => end,
+        None => i64::try_from(collection_len).map_err(|_err| RangeIndexError::End)?,
+    };
+    let Some(end_normalized) = abs_index(collection_len, end) else {
+        return Err(RangeIndexError::End);
+    };
+
+    Ok(start_normalized..std::cmp::min(end_normalized, collection_len))
+}
+
 impl jaq_all::jaq_core::ValT for RpcValue {
     fn from_num(n: &str) -> ValR {
         Ok(n.parse::<i64>().map_or_else(|_| 0_i64.into(), RpcValue::from))
@@ -232,7 +280,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                     .into_iter()
                     .map(|(key, val)| Ok((RpcValue::from(key), val))))
             }
-            _ => Box::new(Err(Error::typ(self, "iterable (List or Map or IMap)")).into_iter())
+            _ => Box::new(Err(Error::typ(self, CqType::Iterable.as_str())).into_iter())
         }
     }
 
@@ -253,7 +301,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                     .into_values()
                     .map(Ok))
             }
-            _ => Box::new(Err(Error::typ(self, "iterable (List or Map or IMap)")).into_iter())
+            _ => Box::new(Err(Error::typ(self, CqType::Iterable.as_str())).into_iter())
         }
     }
 
@@ -271,25 +319,37 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                 };
                 Ok(o.get(&i32_key).cloned().unwrap_or_else(RpcValue::null))
             },
-            (_s, _) => Err(Error::typ(self, "index")),
+            (_s, Value::Int(key)) => Err(Error::index(self, (*key).into())),
+            (_, index) => Err(Error::typ((*index).clone().into(), CqType::Index.as_str())),
         }
     }
 
     fn range(self, range: jaq_all::jaq_core::val::Range<&Self>) -> ValR {
-        let start = range.start.map_or(0, RpcValue::as_usize);
-        let end = range.end.map_or(0, RpcValue::as_usize);
+        let start_input = range.start.map_or(0, RpcValue::as_int);
+        let end_input = range.end.map(RpcValue::as_int);
         match &self.value {
             Value::String(str) => {
                 let bytes = str.as_bytes();
-                bytes.get(start..end).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::typ(self, ".."))
+                let indices = match range_indices(bytes.len(), start_input, end_input) {
+                    Ok(indices) => indices,
+                    Err(RangeIndexError::Start) => return Err(Error::index(self, start_input.into())),
+                    Err(RangeIndexError::End) => return Err(Error::index(self, end_input.into())),
+                };
+
+                bytes.get(indices).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::str("unexpected indexing error"))
             }
             Value::List(lst) => {
-                lst
-                    .get(start..end)
+                let indices = match range_indices(lst.len(), start_input, end_input) {
+                    Ok(indices) => indices,
+                    Err(RangeIndexError::Start) => return Err(Error::index(self, start_input.into())),
+                    Err(RangeIndexError::End) => return Err(Error::index(self, end_input.into())),
+                };
+
+                lst.get(indices)
                     .map(|new_range| new_range.to_vec().into())
-                    .ok_or_else(|| Error::typ(self, ".."))
+                    .ok_or_else(|| Error::str("unexpected indexing error"))
             }
-            _ => Err(Error::typ(self, "")),
+            _ => Err(Error::typ(self, CqType::Iterable.as_str())),
         }
     }
 
@@ -321,7 +381,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                     .collect::<Result<BTreeMap<_,_>,_>>()
                     .map(Into::into)?;
             }
-            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, "map_values"))),
+            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, CqType::Iterable.as_str()))),
         }
 
         Ok(self)
@@ -340,7 +400,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
         match &mut self.value {
             Value::Map(map) => {
                 let Value::String(index) = &index.value else {
-                    return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, "map_index")))
+                    return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::index(v, index.value.clone().into())))
                 };
                 match map.as_mut().entry(index.to_string()) {
                     Entry::Occupied(mut e) => {
@@ -359,14 +419,20 @@ impl jaq_all::jaq_core::ValT for RpcValue {
             },
             #[expect(clippy::cast_possible_truncation, reason = "For now, we hope that usizes are 64-bit")]
             Value::List(lst) => {
-                let Value::Int(index) = &index.value else {
-                    return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, "map_index")))
+                let Value::Int(mut index) = index.value else {
+                    return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::index(v, index.value.clone().into())))
                 };
-                // FIXME: Add support for negative keys.
+
+                if index < 0 {
+                    let Ok(x) = i64::try_from(lst.len()) else {
+                        return opt.fail(self, |_v| Exn::from(Error::str(format!("index {index} out of bounds"))));
+                    };
+                    index += x;
+                }
                 #[expect(clippy::cast_sign_loss, reason = "Indexing is signed, but we epxect insigned keys")]
-                let index = *index as usize;
+                let index = index as usize;
                 let Some(x) = lst.get_mut(index) else {
-                    return opt.fail(self, |oof| Exn::from(Error::typ(oof, "")));
+                    return opt.fail(self, |_v| Exn::from(Error::str(format!("index {index} out of bounds"))));
                 };
 
                 if let Some(y) = f(x.clone()).next().transpose()? {
@@ -376,7 +442,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                 }
 
             },
-            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, "map_index"))),
+            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, CqType::Iterable.as_str()))),
         }
 
         Ok(self)
@@ -393,18 +459,18 @@ impl jaq_all::jaq_core::ValT for RpcValue {
         match &mut self.value {
             Value::List(lst) => {
                 let Some(elems) = lst.get_mut(start..end) else {
-                    return opt.fail(self, |oof| Exn::from(Error::index(oof, crate::make_list!(start, end).into())));
+                    return opt.fail(self, |v| Exn::from(Error::index(v, crate::make_list!(start, end).into())));
                 };
 
                 for elem in elems {
                     if let Some(y) = f(elem.clone()).next().transpose()? {
                         *elem = y;
                     } else {
-                        return opt.fail(self, |_oof| Exn::from(Error::new("map_range doesn't support removing elements".into())));
+                        return opt.fail(self, |_v| Exn::from(Error::str("map_range doesn't support removing elements")));
                     }
                 }
             },
-            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, "map_range"))),
+            _ => return opt.fail(self, |v| jaq_all::jaq_core::Exn::from(Error::typ(v, CqType::List.as_str()))),
         }
 
         Ok(self)
@@ -430,8 +496,8 @@ pub fn base() -> Box<[jaq_all::jaq_core::native::Filter<RunPtr<JustLut<RpcValue>
                 (Value::String(haystack), Value::String(needle)) => {
                     Ok(haystack.contains(needle.as_str()).into())
                 }
-                (Value::String(_), _) => Err(Exn::from(Error::typ(arg, "String"))),
-                _ => Err(Exn::from(Error::typ(val, "String"))),
+                (Value::String(_), _) => Err(Exn::from(Error::typ(arg, CqType::String.as_str()))),
+                _ => Err(Exn::from(Error::typ(val, CqType::String.as_str()))),
             };
             Box::new(core::iter::once(result))
         }),

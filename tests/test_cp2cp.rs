@@ -119,6 +119,11 @@ mod test {
                 (r#"["first_elem", "second_elem"]"#, ".[1]", r#""second_elem""#),
                 (r#"i{1: "one", 2: "two"}"#, ".[1]", "\"one\""),
                 (r#"i{1: "one", 2: "two"}"#, ".[2]", "\"two\""),
+                (r#""some_string""#, ".[-1:]", r#""g""#),
+                (r#""some_string""#, ".[-2:]", r#""ng""#),
+                (r#""some_string""#, ".[-2:-1]", r#""n""#),
+                // Indexing is saturating.
+                (r#""some_string""#, ".[:10000]", r#""some_string""#),
             ])
         }
 
@@ -247,6 +252,7 @@ mod test {
                 (r#" [1, 2, 3] "#, ".[1] |= . + 100", r#" [1, 102, 3] "#),
                 (r#" [1, 2, 3] "#, ".[1:3] |= . + 100", r#" [1, 102, 103] "#),
                 (r#" [1, 2, 3] "#, ".[1] |= empty", r#" [1, 3] "#),
+                (r#" [1, 2, 3] "#, ".[-1] = false", r#" [1, 2, false] "#),
 
                 (r#" true "#, "if . then [] else {} end", r#" [] "#),
                 (r#" false "#, "if . then [] else {} end", r#" {} "#),
