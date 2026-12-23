@@ -336,7 +336,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
                     Err(RangeIndexError::End) => return Err(Error::index(self, end_input.into())),
                 };
 
-                bytes.get(indices).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::new("unexpected indexing error".into()))
+                bytes.get(indices).map(|bytes| String::from_utf8_lossy(bytes).to_string().into()).ok_or_else(|| Error::str("unexpected indexing error"))
             }
             Value::List(lst) => {
                 let indices = match range_indices(lst.len(), start_input, end_input) {
@@ -347,7 +347,7 @@ impl jaq_all::jaq_core::ValT for RpcValue {
 
                 lst.get(indices)
                     .map(|new_range| new_range.to_vec().into())
-                    .ok_or_else(|| Error::new("unexpected indexing error".into()))
+                    .ok_or_else(|| Error::str("unexpected indexing error"))
             }
             _ => Err(Error::typ(self, CqType::Iterable.as_str())),
         }
